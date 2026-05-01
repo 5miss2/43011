@@ -8,6 +8,9 @@ from .database import (
     ShippingRecord,
     WIPTracking,
     MaterialInventory,
+    WorkOrderAttachment,
+    WorkOrderApproval,
+    OperationLog,
     engine,
     SessionLocal,
     init_db,
@@ -21,7 +24,9 @@ from .modules import (
     PrintingManager,
     InspectionManager,
     ShippingManager,
-    WIPTrackingManager
+    WIPTrackingManager,
+    InventoryManager,
+    LogManager
 )
 
 __all__ = [
@@ -34,6 +39,9 @@ __all__ = [
     'ShippingRecord',
     'WIPTracking',
     'MaterialInventory',
+    'WorkOrderAttachment',
+    'WorkOrderApproval',
+    'OperationLog',
     'engine',
     'SessionLocal',
     'init_db',
@@ -44,5 +52,7 @@ __all__ = [
     'PrintingManager',
     'InspectionManager',
     'ShippingManager',
-    'WIPTrackingManager'
+    'WIPTrackingManager',
+    'InventoryManager',
+    'LogManager'
 ]

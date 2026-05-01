@@ -27,7 +27,7 @@ class WorkOrder(Base):
     
     id = Column(Integer, primary_key=True)
     work_order_number = Column(String(50), unique=True, nullable=False)
-    order_id = Column(Integer, ForeignKey('orders.id'), nullable=False)
+    order_id = Column(Integer, ForeignKey('orders.id'), nullable=True)
     product_name = Column(String(100), nullable=False)
     quantity = Column(Integer, nullable=False)
     paper_type = Column(String(50))
@@ -41,11 +41,22 @@ class WorkOrder(Base):
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
     
+    approval_status = Column(String(20), default='无需审批')
+    approved_by = Column(String(50))
+    approved_at = Column(DateTime)
+    approval_comments = Column(Text)
+    
+    warning_status = Column(String(20), default='正常')
+    last_warning_at = Column(DateTime)
+    estimated_completion_at = Column(DateTime)
+    
     order = relationship('Order', back_populates='work_orders')
     cutting_records = relationship('CuttingRecord', back_populates='work_order', cascade='all, delete-orphan')
     printing_records = relationship('PrintingRecord', back_populates='work_order', cascade='all, delete-orphan')
     inspection_records = relationship('InspectionRecord', back_populates='work_order', cascade='all, delete-orphan')
     wip_trackings = relationship('WIPTracking', back_populates='work_order', cascade='all, delete-orphan')
+    attachments = relationship('WorkOrderAttachment', back_populates='work_order', cascade='all, delete-orphan')
+    approval_history = relationship('WorkOrderApproval', back_populates='work_order', cascade='all, delete-orphan')
 
 class CuttingRecord(Base):
     __tablename__ = 'cutting_records'
@@ -151,6 +162,48 @@ class MaterialInventory(Base):
     notes = Column(Text)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+class WorkOrderAttachment(Base):
+    __tablename__ = 'work_order_attachments'
+    
+    id = Column(Integer, primary_key=True)
+    work_order_id = Column(Integer, ForeignKey('work_orders.id'), nullable=False)
+    file_name = Column(String(255), nullable=False)
+    file_path = Column(String(500), nullable=False)
+    file_type = Column(String(50))
+    file_size = Column(Integer, default=0)
+    description = Column(String(255))
+    uploaded_by = Column(String(50))
+    uploaded_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=datetime.now)
+    
+    work_order = relationship('WorkOrder', back_populates='attachments')
+
+class WorkOrderApproval(Base):
+    __tablename__ = 'work_order_approvals'
+    
+    id = Column(Integer, primary_key=True)
+    work_order_id = Column(Integer, ForeignKey('work_orders.id'), nullable=False)
+    approval_action = Column(String(20), nullable=False)
+    approver = Column(String(50), nullable=False)
+    approval_time = Column(DateTime, default=datetime.now)
+    comments = Column(Text)
+    created_at = Column(DateTime, default=datetime.now)
+    
+    work_order = relationship('WorkOrder', back_populates='approval_history')
+
+class OperationLog(Base):
+    __tablename__ = 'operation_logs'
+    
+    id = Column(Integer, primary_key=True)
+    module = Column(String(50), nullable=False)
+    operation = Column(String(100), nullable=False)
+    related_id = Column(Integer)
+    related_number = Column(String(100))
+    operator = Column(String(50))
+    details = Column(Text)
+    ip_address = Column(String(50))
+    created_at = Column(DateTime, default=datetime.now)
 
 DATABASE_URL = 'sqlite:///printing_factory.db'
 engine = create_engine(DATABASE_URL, echo=False)

@@ -5,6 +5,8 @@ from .printing_management import PrintingManager
 from .inspection_management import InspectionManager
 from .shipping_management import ShippingManager
 from .wip_tracking import WIPTrackingManager
+from .inventory_management import InventoryManager
+from .log_management import LogManager
 
 __all__ = [
     'OrderManager',
@@ -13,5 +15,7 @@ __all__ = [
     'PrintingManager',
     'InspectionManager',
     'ShippingManager',
-    'WIPTrackingManager'
+    'WIPTrackingManager',
+    'InventoryManager',
+    'LogManager'
 ]

@@ -19,7 +19,9 @@ from modules import (
     PrintingManager,
     InspectionManager,
     ShippingManager,
-    WIPTrackingManager
+    WIPTrackingManager,
+    InventoryManager,
+    LogManager
 )
 
 console = Console()
@@ -34,6 +36,8 @@ class PrintingFactorySystem:
         self.inspection_manager = InspectionManager(self.db)
         self.shipping_manager = ShippingManager(self.db)
         self.wip_manager = WIPTrackingManager(self.db)
+        self.inventory_manager = InventoryManager(self.db)
+        self.log_manager = LogManager(self.db)
     
     def close(self):
         self.db.close()
@@ -57,14 +61,16 @@ class PrintingFactorySystem:
         
         menu_items = [
             ("1", "订单管理 - 接单、查询、修改、删除"),
-            ("2", "工单管理 - 拆解、查询、状态更新"),
+            ("2", "工单管理 - 拆解、合并、批量操作"),
             ("3", "纸张切割 - 切割计划、记录管理"),
             ("4", "印刷记录 - 印刷进度、效率统计"),
             ("5", "成品检验 - 质量检验、缺陷记录"),
             ("6", "发货登记 - 发货安排、物流跟踪"),
             ("7", "在制品跟踪 - 生产进度、工序监控"),
-            ("8", "统计报表 - 生产数据、业绩统计"),
-            ("9", "系统初始化 - 初始化数据库"),
+            ("8", "物料库存 - 入库、出库、库存查询"),
+            ("9", "操作日志 - 操作记录、查询分析"),
+            ("10", "统计报表 - 生产数据、业绩统计"),
+            ("11", "系统初始化 - 初始化数据库"),
             ("0", "退出系统")
         ]
         
@@ -72,7 +78,7 @@ class PrintingFactorySystem:
             table.add_row(f"[{option}]", desc)
         
         console.print(table)
-        console.print("\n[bold yellow]请选择功能选项 (0-9):[/bold yellow] ", end="")
+        console.print("\n[bold yellow]请选择功能选项 (0-11):[/bold yellow] ", end="")
     
     def order_management_menu(self):
         while True:
@@ -375,17 +381,26 @@ class PrintingFactorySystem:
             
             table = Table(show_header=False, box=None)
             table.add_column("选项", style="cyan", width=5)
-            table.add_column("功能", style="white", width=25)
+            table.add_column("功能", style="white", width=30)
             
             menu_items = [
                 ("1", "新建工单"),
                 ("2", "查询所有工单"),
                 ("3", "按工单号查询"),
-                ("4", "搜索工单"),
+                ("4", "高级筛选工单"),
                 ("5", "修改工单"),
                 ("6", "更新工单状态"),
                 ("7", "拆分工单"),
-                ("8", "工单统计"),
+                ("8", "合并工单"),
+                ("9", "复制工单"),
+                ("10", "批量更新状态"),
+                ("11", "批量更新优先级"),
+                ("12", "提交审批"),
+                ("13", "待审批工单"),
+                ("14", "审批操作"),
+                ("15", "附件管理"),
+                ("16", "预警提醒"),
+                ("17", "工单统计"),
                 ("0", "返回主菜单")
             ]
             
@@ -393,7 +408,7 @@ class PrintingFactorySystem:
                 table.add_row(f"[{option}]", desc)
             
             console.print(table)
-            choice = Prompt.ask("\n[bold yellow]请选择[/bold yellow]", choices=["0","1","2","3","4","5","6","7","8"])
+            choice = Prompt.ask("\n[bold yellow]请选择[/bold yellow]", choices=["0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17"])
             
             if choice == "0":
                 break
@@ -404,7 +419,7 @@ class PrintingFactorySystem:
             elif choice == "3":
                 self.get_work_order_by_number()
             elif choice == "4":
-                self.search_work_orders()
+                self.advanced_filter_work_orders()
             elif choice == "5":
                 self.update_work_order()
             elif choice == "6":
@@ -412,6 +427,24 @@ class PrintingFactorySystem:
             elif choice == "7":
                 self.split_work_order()
             elif choice == "8":
+                self.merge_work_orders()
+            elif choice == "9":
+                self.copy_work_order()
+            elif choice == "10":
+                self.batch_update_work_order_status()
+            elif choice == "11":
+                self.batch_update_work_order_priority()
+            elif choice == "12":
+                self.submit_work_order_for_approval()
+            elif choice == "13":
+                self.get_work_orders_awaiting_approval()
+            elif choice == "14":
+                self.approval_operations()
+            elif choice == "15":
+                self.attachment_management()
+            elif choice == "16":
+                self.warning_management()
+            elif choice == "17":
                 self.show_work_order_statistics()
     
     def create_work_order(self):
@@ -721,13 +754,910 @@ class PrintingFactorySystem:
         table.add_column("数量", style="yellow")
         
         table.add_row("总工单数", str(stats['total']))
+        table.add_row("总生产数量", str(stats['total_quantity']))
         table.add_row("[yellow]待生产[/yellow]", str(stats['pending']))
         table.add_row("[cyan]生产中[/cyan]", str(stats['in_production']))
         table.add_row("[green]已完成[/green]", str(stats['completed']))
         table.add_row("[blue]已检验[/blue]", str(stats['inspected']))
         table.add_row("[magenta]已发货[/magenta]", str(stats['shipped']))
+        table.add_row("[red]已取消[/red]", str(stats['cancelled']))
         
         console.print(table)
+        
+        if 'priority_distribution' in stats:
+            console.print("\n[bold magenta]优先级分布:[/bold magenta]")
+            priority_table = Table(show_header=True, header_style="bold magenta")
+            priority_table.add_column("优先级", style="cyan")
+            priority_table.add_column("数量", style="yellow")
+            priority_table.add_column("优先级标识", style="red")
+            
+            for p, count in stats['priority_distribution'].items():
+                priority_str = "★" * p + "☆" * (5 - p)
+                priority_table.add_row(str(p), str(count), priority_str)
+            
+            console.print(priority_table)
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def merge_work_orders(self):
+        console.print(Panel("[bold cyan]合并工单[/bold cyan]", border_style="cyan"))
+        
+        console.print("\n[yellow]提示: 请输入要合并的工单号，用逗号分隔 (例如: WO001,WO002,WO003)[/yellow]")
+        
+        work_order_numbers_input = Prompt.ask("请输入工单号列表")
+        work_order_numbers = [num.strip() for num in work_order_numbers_input.split(',') if num.strip()]
+        
+        if len(work_order_numbers) < 2:
+            console.print("\n[red]请至少输入2个工单号进行合并[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        work_order_ids = []
+        work_orders_info = []
+        
+        for num in work_order_numbers:
+            wo = self.work_order_manager.get_work_order_by_number(num)
+            if wo:
+                work_order_ids.append(wo.id)
+                work_orders_info.append(f"{wo.work_order_number}: {wo.product_name} x {wo.quantity}")
+            else:
+                console.print(f"[yellow]未找到工单号: {num}，将跳过[/yellow]")
+        
+        if len(work_order_ids) < 2:
+            console.print("\n[red]有效的工单号不足2个，无法合并[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print("\n[bold magenta]以下工单将被合并:[/bold magenta]")
+        for info in work_orders_info:
+            console.print(f"  - {info}")
+        
+        confirm = Prompt.ask("\n确认合并这些工单吗？(yes/no)", choices=["yes", "no"])
+        
+        if confirm == "yes":
+            merged_wo = self.work_order_manager.merge_work_orders(work_order_ids)
+            
+            if merged_wo:
+                console.print(f"\n[bold green]工单合并成功！[/bold green]")
+                console.print(f"新工单号: {merged_wo.work_order_number}")
+                console.print(f"产品名称: {merged_wo.product_name}")
+                console.print(f"总数量: {merged_wo.quantity}")
+            else:
+                console.print(f"\n[bold red]工单合并失败！[/bold red]")
+        else:
+            console.print("\n[yellow]已取消合并操作[/yellow]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def copy_work_order(self):
+        console.print(Panel("[bold cyan]复制工单[/bold cyan]", border_style="cyan"))
+        
+        work_order_number = Prompt.ask("请输入要复制的工单号")
+        work_order = self.work_order_manager.get_work_order_by_number(work_order_number)
+        
+        if not work_order:
+            console.print(f"[red]未找到工单号为 {work_order_number} 的工单[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        self.display_work_order_details(work_order)
+        
+        confirm = Prompt.ask("\n确认复制此工单吗？(yes/no)", choices=["yes", "no"])
+        
+        if confirm == "yes":
+            copied_wo = self.work_order_manager.copy_work_order(work_order.id)
+            
+            if copied_wo:
+                console.print(f"\n[bold green]工单复制成功！[/bold green]")
+                console.print(f"新工单号: {copied_wo.work_order_number}")
+                console.print(f"产品名称: {copied_wo.product_name}")
+                console.print(f"数量: {copied_wo.quantity}")
+            else:
+                console.print(f"\n[bold red]工单复制失败！[/bold red]")
+        else:
+            console.print("\n[yellow]已取消复制操作[/yellow]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def batch_update_work_order_status(self):
+        console.print(Panel("[bold cyan]批量更新工单状态[/bold cyan]", border_style="cyan"))
+        
+        console.print("\n[yellow]提示: 请输入要更新的工单号，用逗号分隔 (例如: WO001,WO002,WO003)[/yellow]")
+        
+        work_order_numbers_input = Prompt.ask("请输入工单号列表")
+        work_order_numbers = [num.strip() for num in work_order_numbers_input.split(',') if num.strip()]
+        
+        if len(work_order_numbers) < 1:
+            console.print("\n[red]请至少输入1个工单号[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        work_order_ids = []
+        for num in work_order_numbers:
+            wo = self.work_order_manager.get_work_order_by_number(num)
+            if wo:
+                work_order_ids.append(wo.id)
+            else:
+                console.print(f"[yellow]未找到工单号: {num}，将跳过[/yellow]")
+        
+        if not work_order_ids:
+            console.print("\n[red]没有有效的工单号[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        status_choices = ['待生产', '生产中', '已完成', '已检验', '已发货', '已取消']
+        new_status = Prompt.ask("请选择新状态", choices=status_choices)
+        
+        confirm = Prompt.ask(f"\n确认将 {len(work_order_ids)} 个工单状态更新为 '{new_status}' 吗？(yes/no)", choices=["yes", "no"])
+        
+        if confirm == "yes":
+            updated_orders = self.work_order_manager.batch_update_status(work_order_ids, new_status)
+            
+            if updated_orders:
+                console.print(f"\n[bold green]批量更新成功！[/bold green]")
+                console.print(f"成功更新了 {len(updated_orders)} 个工单的状态")
+            else:
+                console.print(f"\n[bold red]批量更新失败！[/bold red]")
+        else:
+            console.print("\n[yellow]已取消批量更新操作[/yellow]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def batch_update_work_order_priority(self):
+        console.print(Panel("[bold cyan]批量更新工单优先级[/bold cyan]", border_style="cyan"))
+        
+        console.print("\n[yellow]提示: 请输入要更新的工单号，用逗号分隔 (例如: WO001,WO002,WO003)[/yellow]")
+        
+        work_order_numbers_input = Prompt.ask("请输入工单号列表")
+        work_order_numbers = [num.strip() for num in work_order_numbers_input.split(',') if num.strip()]
+        
+        if len(work_order_numbers) < 1:
+            console.print("\n[red]请至少输入1个工单号[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        work_order_ids = []
+        for num in work_order_numbers:
+            wo = self.work_order_manager.get_work_order_by_number(num)
+            if wo:
+                work_order_ids.append(wo.id)
+            else:
+                console.print(f"[yellow]未找到工单号: {num}，将跳过[/yellow]")
+        
+        if not work_order_ids:
+            console.print("\n[red]没有有效的工单号[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        new_priority = IntPrompt.ask("请输入新优先级 (1-5，数字越大越紧急)", default=1)
+        if new_priority < 1 or new_priority > 5:
+            console.print("\n[red]优先级必须在1-5之间[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        priority_str = "★" * new_priority + "☆" * (5 - new_priority)
+        
+        confirm = Prompt.ask(f"\n确认将 {len(work_order_ids)} 个工单优先级更新为 '{priority_str}' 吗？(yes/no)", choices=["yes", "no"])
+        
+        if confirm == "yes":
+            updated_orders = self.work_order_manager.batch_update_priority(work_order_ids, new_priority)
+            
+            if updated_orders:
+                console.print(f"\n[bold green]批量更新成功！[/bold green]")
+                console.print(f"成功更新了 {len(updated_orders)} 个工单的优先级")
+            else:
+                console.print(f"\n[bold red]批量更新失败！[/bold red]")
+        else:
+            console.print("\n[yellow]已取消批量更新操作[/yellow]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_urgent_work_orders(self):
+        console.print(Panel("[bold cyan]紧急工单查询[/bold cyan]", border_style="cyan"))
+        
+        work_orders = self.work_order_manager.get_urgent_work_orders()
+        
+        if not work_orders:
+            console.print("[yellow]暂无紧急工单 (优先级 >= 4)[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n[bold red]找到 {len(work_orders)} 个紧急工单 (优先级 >= 4):[/bold red]")
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("工单号", style="cyan")
+        table.add_column("产品名称", style="green")
+        table.add_column("数量", style="yellow")
+        table.add_column("状态", style="bold")
+        table.add_column("优先级", style="red")
+        
+        for wo in work_orders:
+            priority_str = "★" * wo.priority + "☆" * (5 - wo.priority)
+            table.add_row(
+                wo.work_order_number,
+                wo.product_name,
+                str(wo.quantity),
+                wo.status,
+                f"[red]{priority_str}[/red]"
+            )
+        
+        console.print(table)
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_overdue_work_orders(self):
+        console.print(Panel("[bold cyan]逾期工单查询[/bold cyan]", border_style="cyan"))
+        
+        work_orders = self.work_order_manager.get_overdue_work_orders()
+        
+        if not work_orders:
+            console.print("[yellow]暂无逾期工单[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n[bold red]找到 {len(work_orders)} 个逾期工单:[/bold red]")
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("工单号", style="cyan")
+        table.add_column("产品名称", style="green")
+        table.add_column("数量", style="yellow")
+        table.add_column("状态", style="bold")
+        table.add_column("优先级", style="red")
+        
+        for wo in work_orders:
+            priority_str = "★" * wo.priority + "☆" * (5 - wo.priority)
+            table.add_row(
+                wo.work_order_number,
+                wo.product_name,
+                str(wo.quantity),
+                wo.status,
+                f"[red]{priority_str}[/red]"
+            )
+        
+        console.print(table)
+        Prompt.ask("\n按回车键继续...")
+    
+    def advanced_filter_work_orders(self):
+        console.print(Panel("[bold cyan]高级筛选工单[/bold cyan]", border_style="cyan"))
+        
+        filters = {}
+        
+        status_choices = ['待生产', '生产中', '已完成', '已检验', '已发货', '已取消', '']
+        status = Prompt.ask("筛选状态 (可选，直接回车跳过)", choices=status_choices, default="")
+        if status:
+            filters['status'] = status
+        
+        approval_choices = ['无需审批', '待审批', '已审批', '已拒绝', '']
+        approval_status = Prompt.ask("筛选审批状态 (可选，直接回车跳过)", choices=approval_choices, default="")
+        if approval_status:
+            filters['approval_status'] = approval_status
+        
+        priority = IntPrompt.ask("筛选优先级 (1-5，输入0跳过)", default=0)
+        if priority >= 1 and priority <= 5:
+            filters['priority'] = priority
+        
+        priority_min = IntPrompt.ask("最低优先级筛选 (1-5，输入0跳过)", default=0)
+        if priority_min >= 1 and priority_min <= 5:
+            filters['priority_min'] = priority_min
+        
+        keyword = Prompt.ask("关键词搜索 (可选，直接回车跳过)", default="")
+        if keyword:
+            filters['keyword'] = keyword
+        
+        warning_choices = ['正常', '高优先级', '待审批', '即将逾期', '已逾期', '']
+        warning_status = Prompt.ask("筛选预警状态 (可选，直接回车跳过)", choices=warning_choices, default="")
+        if warning_status:
+            filters['warning_status'] = warning_status
+        
+        order_by_choices = ['priority', 'created_at', 'updated_at', 'quantity']
+        order_by = Prompt.ask("排序方式", choices=order_by_choices, default="priority")
+        
+        order_direction_choices = ['desc', 'asc']
+        order_direction = Prompt.ask("排序方向", choices=order_direction_choices, default="desc")
+        
+        work_orders = self.work_order_manager.get_advanced_work_orders(
+            filters=filters if filters else None,
+            order_by=order_by,
+            order_direction=order_direction
+        )
+        
+        if not work_orders:
+            console.print("[yellow]没有找到匹配的工单[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        self.display_work_order_table(work_orders, show_approval=True, show_warning=True)
+        console.print(f"\n共 {len(work_orders)} 条工单记录")
+        Prompt.ask("\n按回车键继续...")
+    
+    def display_work_order_table(self, work_orders, show_approval=False, show_warning=False):
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("工单号", style="cyan")
+        table.add_column("产品名称", style="green")
+        table.add_column("数量", style="yellow")
+        table.add_column("状态", style="bold")
+        table.add_column("优先级", style="red")
+        
+        if show_approval:
+            table.add_column("审批状态", style="magenta")
+        if show_warning:
+            table.add_column("预警状态", style="bold red")
+        
+        status_colors = {
+            '待生产': 'yellow',
+            '生产中': 'cyan',
+            '已完成': 'green',
+            '已检验': 'blue',
+            '已发货': 'magenta',
+            '已取消': 'red'
+        }
+        
+        approval_colors = {
+            '无需审批': 'white',
+            '待审批': 'yellow',
+            '已审批': 'green',
+            '已拒绝': 'red'
+        }
+        
+        warning_colors = {
+            '正常': 'white',
+            '高优先级': 'yellow',
+            '待审批': 'cyan',
+            '即将逾期': 'magenta',
+            '已逾期': 'red'
+        }
+        
+        for wo in work_orders:
+            priority_str = "★" * wo.priority + "☆" * (5 - wo.priority)
+            status_color = status_colors.get(wo.status, 'white')
+            
+            row_data = [
+                wo.work_order_number,
+                wo.product_name,
+                str(wo.quantity),
+                f"[{status_color}]{wo.status}[/{status_color}]",
+                f"[red]{priority_str}[/red]"
+            ]
+            
+            if show_approval:
+                approval_color = approval_colors.get(wo.approval_status, 'white')
+                row_data.append(f"[{approval_color}]{wo.approval_status}[/{approval_color}]")
+            
+            if show_warning:
+                warning_color = warning_colors.get(wo.warning_status, 'white')
+                row_data.append(f"[{warning_color}]{wo.warning_status}[/{warning_color}]")
+            
+            table.add_row(*row_data)
+        
+        console.print(table)
+    
+    def submit_work_order_for_approval(self):
+        console.print(Panel("[bold cyan]提交工单审批[/bold cyan]", border_style="cyan"))
+        
+        work_order_number = Prompt.ask("请输入工单号")
+        work_order = self.work_order_manager.get_work_order_by_number(work_order_number)
+        
+        if not work_order:
+            console.print(f"[red]未找到工单号为 {work_order_number} 的工单[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        self.display_work_order_details(work_order)
+        
+        if work_order.approval_status == '已审批':
+            console.print("[yellow]该工单已审批通过，无需再次提交[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        operator = Prompt.ask("操作人 (可选)", default="")
+        
+        confirm = Prompt.ask(f"\n确认提交工单 {work_order_number} 审批吗？(yes/no)", choices=["yes", "no"])
+        
+        if confirm == "yes":
+            updated_wo = self.work_order_manager.submit_for_approval(
+                work_order.id,
+                operator if operator else None
+            )
+            
+            if updated_wo:
+                console.print(f"\n[bold green]工单提交审批成功！[/bold green]")
+                console.print(f"当前审批状态: {updated_wo.approval_status}")
+            else:
+                console.print(f"\n[bold red]工单提交审批失败！[/bold red]")
+        else:
+            console.print("\n[yellow]已取消操作[/yellow]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_work_orders_awaiting_approval(self):
+        console.print(Panel("[bold cyan]待审批工单列表[/bold cyan]", border_style="cyan"))
+        
+        work_orders = self.work_order_manager.get_work_orders_awaiting_approval()
+        
+        if not work_orders:
+            console.print("[green]没有待审批的工单[/green]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n[bold yellow]找到 {len(work_orders)} 个待审批工单:[/bold yellow]")
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("工单号", style="cyan")
+        table.add_column("产品名称", style="green")
+        table.add_column("数量", style="yellow")
+        table.add_column("状态", style="bold")
+        table.add_column("优先级", style="red")
+        table.add_column("创建时间", style="blue")
+        
+        for wo in work_orders:
+            priority_str = "★" * wo.priority + "☆" * (5 - wo.priority)
+            table.add_row(
+                wo.work_order_number,
+                wo.product_name,
+                str(wo.quantity),
+                wo.status,
+                f"[red]{priority_str}[/red]",
+                wo.created_at.strftime('%Y-%m-%d %H:%M') if wo.created_at else "-"
+            )
+        
+        console.print(table)
+        Prompt.ask("\n按回车键继续...")
+    
+    def approval_operations(self):
+        while True:
+            self.clear_screen()
+            console.print(Panel.fit(
+                "[bold blue]审批操作[/bold blue]\n"
+                "Approval Operations",
+                title="功能菜单",
+                border_style="blue"
+            ))
+            
+            table = Table(show_header=False, box=None)
+            table.add_column("选项", style="cyan", width=5)
+            table.add_column("功能", style="white", width=25)
+            
+            menu_items = [
+                ("1", "审批通过"),
+                ("2", "审批拒绝"),
+                ("3", "查看审批历史"),
+                ("0", "返回上级菜单")
+            ]
+            
+            for option, desc in menu_items:
+                table.add_row(f"[{option}]", desc)
+            
+            console.print(table)
+            choice = Prompt.ask("\n[bold yellow]请选择[/bold yellow]", choices=["0","1","2","3"])
+            
+            if choice == "0":
+                break
+            elif choice == "1":
+                self.approve_work_order()
+            elif choice == "2":
+                self.reject_work_order()
+            elif choice == "3":
+                self.view_approval_history()
+    
+    def approve_work_order(self):
+        console.print(Panel("[bold cyan]审批通过[/bold cyan]", border_style="cyan"))
+        
+        work_order_number = Prompt.ask("请输入工单号")
+        work_order = self.work_order_manager.get_work_order_by_number(work_order_number)
+        
+        if not work_order:
+            console.print(f"[red]未找到工单号为 {work_order_number} 的工单[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        if work_order.approval_status != '待审批':
+            console.print(f"[yellow]该工单当前状态为 '{work_order.approval_status}'，无法审批[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        self.display_work_order_details(work_order)
+        
+        approver = Prompt.ask("审批人", default="")
+        comments = Prompt.ask("审批备注 (可选)", default="")
+        
+        confirm = Prompt.ask(f"\n确认审批通过工单 {work_order_number} 吗？(yes/no)", choices=["yes", "no"])
+        
+        if confirm == "yes":
+            updated_wo = self.work_order_manager.approve_work_order(
+                work_order.id,
+                approver if approver else "系统",
+                comments
+            )
+            
+            if updated_wo:
+                console.print(f"\n[bold green]工单审批通过成功！[/bold green]")
+                console.print(f"审批人: {updated_wo.approved_by}")
+                console.print(f"审批时间: {updated_wo.approved_at.strftime('%Y-%m-%d %H:%M') if updated_wo.approved_at else '-'}")
+            else:
+                console.print(f"\n[bold red]工单审批失败！[/bold red]")
+        else:
+            console.print("\n[yellow]已取消操作[/yellow]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def reject_work_order(self):
+        console.print(Panel("[bold cyan]审批拒绝[/bold cyan]", border_style="cyan"))
+        
+        work_order_number = Prompt.ask("请输入工单号")
+        work_order = self.work_order_manager.get_work_order_by_number(work_order_number)
+        
+        if not work_order:
+            console.print(f"[red]未找到工单号为 {work_order_number} 的工单[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        if work_order.approval_status != '待审批':
+            console.print(f"[yellow]该工单当前状态为 '{work_order.approval_status}'，无法审批[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        self.display_work_order_details(work_order)
+        
+        approver = Prompt.ask("审批人", default="")
+        comments = Prompt.ask("拒绝原因 (必填)", default="")
+        
+        if not comments:
+            console.print("[red]请输入拒绝原因[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        confirm = Prompt.ask(f"\n确认审批拒绝工单 {work_order_number} 吗？(yes/no)", choices=["yes", "no"])
+        
+        if confirm == "yes":
+            updated_wo = self.work_order_manager.reject_work_order(
+                work_order.id,
+                approver if approver else "系统",
+                comments
+            )
+            
+            if updated_wo:
+                console.print(f"\n[bold green]工单审批拒绝成功！[/bold green]")
+                console.print(f"审批人: {updated_wo.approved_by}")
+                console.print(f"拒绝原因: {updated_wo.approval_comments}")
+            else:
+                console.print(f"\n[bold red]工单审批失败！[/bold red]")
+        else:
+            console.print("\n[yellow]已取消操作[/yellow]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def view_approval_history(self):
+        console.print(Panel("[bold cyan]查看审批历史[/bold cyan]", border_style="cyan"))
+        
+        work_order_number = Prompt.ask("请输入工单号")
+        work_order = self.work_order_manager.get_work_order_by_number(work_order_number)
+        
+        if not work_order:
+            console.print(f"[red]未找到工单号为 {work_order_number} 的工单[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        history = self.work_order_manager.get_approval_history(work_order.id)
+        
+        if not history:
+            console.print("[yellow]该工单暂无审批历史记录[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n工单 {work_order_number} 审批历史:")
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("操作", style="cyan")
+        table.add_column("审批人", style="green")
+        table.add_column("时间", style="blue")
+        table.add_column("备注", style="white")
+        
+        for record in history:
+            table.add_row(
+                record.approval_action,
+                record.approver,
+                record.approval_time.strftime('%Y-%m-%d %H:%M') if record.approval_time else "-",
+                record.comments or "-"
+            )
+        
+        console.print(table)
+        Prompt.ask("\n按回车键继续...")
+    
+    def attachment_management(self):
+        while True:
+            self.clear_screen()
+            console.print(Panel.fit(
+                "[bold blue]附件管理[/bold blue]\n"
+                "Attachment Management",
+                title="功能菜单",
+                border_style="blue"
+            ))
+            
+            table = Table(show_header=False, box=None)
+            table.add_column("选项", style="cyan", width=5)
+            table.add_column("功能", style="white", width=25)
+            
+            menu_items = [
+                ("1", "查看工单附件"),
+                ("2", "添加附件"),
+                ("3", "删除附件"),
+                ("0", "返回上级菜单")
+            ]
+            
+            for option, desc in menu_items:
+                table.add_row(f"[{option}]", desc)
+            
+            console.print(table)
+            choice = Prompt.ask("\n[bold yellow]请选择[/bold yellow]", choices=["0","1","2","3"])
+            
+            if choice == "0":
+                break
+            elif choice == "1":
+                self.view_attachments()
+            elif choice == "2":
+                self.add_attachment()
+            elif choice == "3":
+                self.delete_attachment()
+    
+    def view_attachments(self):
+        console.print(Panel("[bold cyan]查看工单附件[/bold cyan]", border_style="cyan"))
+        
+        work_order_number = Prompt.ask("请输入工单号")
+        work_order = self.work_order_manager.get_work_order_by_number(work_order_number)
+        
+        if not work_order:
+            console.print(f"[red]未找到工单号为 {work_order_number} 的工单[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        attachments = self.work_order_manager.get_attachments(work_order.id)
+        
+        if not attachments:
+            console.print("[yellow]该工单暂无附件[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n工单 {work_order_number} 附件列表:")
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("ID", style="cyan")
+        table.add_column("文件名", style="green")
+        table.add_column("类型", style="yellow")
+        table.add_column("大小", style="bold")
+        table.add_column("上传人", style="white")
+        table.add_column("上传时间", style="blue")
+        
+        for att in attachments:
+            size_str = f"{att.file_size} bytes"
+            if att.file_size > 1024:
+                size_str = f"{att.file_size / 1024:.1f} KB"
+            if att.file_size > 1024 * 1024:
+                size_str = f"{att.file_size / (1024 * 1024):.1f} MB"
+            
+            table.add_row(
+                str(att.id),
+                att.file_name,
+                att.file_type or "-",
+                size_str,
+                att.uploaded_by or "-",
+                att.uploaded_at.strftime('%Y-%m-%d %H:%M') if att.uploaded_at else "-"
+            )
+        
+        console.print(table)
+        Prompt.ask("\n按回车键继续...")
+    
+    def add_attachment(self):
+        console.print(Panel("[bold cyan]添加附件[/bold cyan]", border_style="cyan"))
+        
+        work_order_number = Prompt.ask("请输入工单号")
+        work_order = self.work_order_manager.get_work_order_by_number(work_order_number)
+        
+        if not work_order:
+            console.print(f"[red]未找到工单号为 {work_order_number} 的工单[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        file_name = Prompt.ask("文件名")
+        file_path = Prompt.ask("文件路径 (可选)", default="")
+        file_type = Prompt.ask("文件类型 (例如: pdf, jpg, png, doc)", default="")
+        description = Prompt.ask("文件描述 (可选)", default="")
+        uploaded_by = Prompt.ask("上传人 (可选)", default="")
+        
+        if not file_path:
+            file_path = f"./attachments/{work_order_number}/{file_name}"
+        
+        attachment = self.work_order_manager.add_attachment(
+            work_order_id=work_order.id,
+            file_name=file_name,
+            file_path=file_path,
+            file_type=file_type if file_type else None,
+            description=description,
+            uploaded_by=uploaded_by if uploaded_by else None
+        )
+        
+        if attachment:
+            console.print(f"\n[bold green]附件添加成功！[/bold green]")
+            console.print(f"文件名: {attachment.file_name}")
+            console.print(f"文件类型: {attachment.file_type or '-'}")
+        else:
+            console.print(f"\n[bold red]附件添加失败！[/bold red]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def delete_attachment(self):
+        console.print(Panel("[bold cyan]删除附件[/bold cyan]", border_style="cyan"))
+        
+        work_order_number = Prompt.ask("请输入工单号")
+        work_order = self.work_order_manager.get_work_order_by_number(work_order_number)
+        
+        if not work_order:
+            console.print(f"[red]未找到工单号为 {work_order_number} 的工单[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        attachments = self.work_order_manager.get_attachments(work_order.id)
+        
+        if not attachments:
+            console.print("[yellow]该工单暂无附件[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n工单 {work_order_number} 附件列表:")
+        for att in attachments:
+            console.print(f"  [{att.id}] {att.file_name}")
+        
+        attachment_id = IntPrompt.ask("请输入要删除的附件ID", default=0)
+        if attachment_id <= 0:
+            console.print("[red]请输入有效的附件ID[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        operator = Prompt.ask("操作人 (可选)", default="")
+        
+        confirm = Prompt.ask(f"\n确认删除附件 ID {attachment_id} 吗？(yes/no)", choices=["yes", "no"])
+        
+        if confirm == "yes":
+            success = self.work_order_manager.delete_attachment(
+                attachment_id,
+                operator if operator else None
+            )
+            
+            if success:
+                console.print(f"\n[bold green]附件删除成功！[/bold green]")
+            else:
+                console.print(f"\n[bold red]附件删除失败！可能是附件不存在[/bold red]")
+        else:
+            console.print("\n[yellow]已取消操作[/yellow]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def warning_management(self):
+        while True:
+            self.clear_screen()
+            console.print(Panel.fit(
+                "[bold blue]预警提醒[/bold blue]\n"
+                "Warning Management",
+                title="功能菜单",
+                border_style="blue"
+            ))
+            
+            table = Table(show_header=False, box=None)
+            table.add_column("选项", style="cyan", width=5)
+            table.add_column("功能", style="white", width=25)
+            
+            menu_items = [
+                ("1", "检查所有预警"),
+                ("2", "高优先级工单"),
+                ("3", "即将逾期工单"),
+                ("4", "已逾期工单"),
+                ("5", "待审批预警"),
+                ("0", "返回上级菜单")
+            ]
+            
+            for option, desc in menu_items:
+                table.add_row(f"[{option}]", desc)
+            
+            console.print(table)
+            choice = Prompt.ask("\n[bold yellow]请选择[/bold yellow]", choices=["0","1","2","3","4","5"])
+            
+            if choice == "0":
+                break
+            elif choice == "1":
+                self.check_all_warnings()
+            elif choice == "2":
+                self.get_high_priority_warnings()
+            elif choice == "3":
+                self.get_soon_due_warnings()
+            elif choice == "4":
+                self.get_overdue_warnings()
+            elif choice == "5":
+                self.get_pending_approval_warnings()
+    
+    def check_all_warnings(self):
+        console.print(Panel("[bold cyan]检查所有预警[/bold cyan]", border_style="cyan"))
+        
+        warnings = self.work_order_manager.check_and_update_warnings()
+        
+        console.print("\n[bold magenta]预警检查结果:[/bold magenta]")
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("预警类型", style="cyan")
+        table.add_column("数量", style="yellow")
+        
+        table.add_row("高优先级工单", f"[yellow]{warnings['urgent_count']}[/yellow]")
+        table.add_row("待审批工单", f"[cyan]{warnings['pending_approval_count']}[/cyan]")
+        table.add_row("即将逾期工单", f"[magenta]{warnings['soon_due_count']}[/magenta]")
+        table.add_row("已逾期工单", f"[red]{warnings['overdue_count']}[/red]")
+        
+        console.print(table)
+        
+        total_warnings = (warnings['urgent_count'] + 
+                         warnings['pending_approval_count'] + 
+                         warnings['soon_due_count'] + 
+                         warnings['overdue_count'])
+        
+        if total_warnings > 0:
+            console.print(f"\n[bold red]共 {total_warnings} 个预警需要关注！[/bold red]")
+        else:
+            console.print(f"\n[bold green]系统运行正常，无预警！[/bold green]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_high_priority_warnings(self):
+        console.print(Panel("[bold cyan]高优先级工单[/bold cyan]", border_style="cyan"))
+        
+        work_orders = self.work_order_manager.get_work_orders_by_warning_status('高优先级')
+        
+        if not work_orders:
+            console.print("[green]没有高优先级预警工单[/green]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n[bold yellow]找到 {len(work_orders)} 个高优先级工单:[/bold yellow]")
+        self.display_work_order_table(work_orders, show_warning=True)
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_soon_due_warnings(self):
+        console.print(Panel("[bold cyan]即将逾期工单[/bold cyan]", border_style="cyan"))
+        
+        days = IntPrompt.ask("请输入天数 (默认3天内)", default=3)
+        
+        work_orders = self.work_order_manager.get_soon_due_work_orders(days)
+        
+        if not work_orders:
+            console.print(f"[green]未来 {days} 天内没有即将逾期的工单[/green]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n[bold magenta]找到 {len(work_orders)} 个未来 {days} 天内即将逾期的工单:[/bold magenta]")
+        self.display_work_order_table(work_orders, show_warning=True)
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_overdue_warnings(self):
+        console.print(Panel("[bold cyan]已逾期工单[/bold cyan]", border_style="cyan"))
+        
+        work_orders = self.work_order_manager.get_work_orders_by_warning_status('已逾期')
+        
+        if not work_orders:
+            console.print("[green]没有已逾期的工单[/green]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n[bold red]找到 {len(work_orders)} 个已逾期工单:[/bold red]")
+        self.display_work_order_table(work_orders, show_warning=True)
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_pending_approval_warnings(self):
+        console.print(Panel("[bold cyan]待审批预警[/bold cyan]", border_style="cyan"))
+        
+        work_orders = self.work_order_manager.get_work_orders_by_warning_status('待审批')
+        
+        if not work_orders:
+            console.print("[green]没有待审批预警工单[/green]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n[bold cyan]找到 {len(work_orders)} 个待审批预警工单:[/bold cyan]")
+        self.display_work_order_table(work_orders, show_approval=True, show_warning=True)
         Prompt.ask("\n按回车键继续...")
     
     def statistics_menu(self):
@@ -901,8 +1831,12 @@ class PrintingFactorySystem:
             elif choice == "7":
                 self.wip_management_menu()
             elif choice == "8":
-                self.statistics_menu()
+                self.inventory_management_menu()
             elif choice == "9":
+                self.log_management_menu()
+            elif choice == "10":
+                self.statistics_menu()
+            elif choice == "11":
                 self.initialize_system()
             else:
                 console.print("\n[bold red]无效的选项，请重新选择！[/bold red]")
@@ -2185,6 +3119,403 @@ class PrintingFactorySystem:
                 )
             
             console.print(stage_table)
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def inventory_management_menu(self):
+        while True:
+            self.clear_screen()
+            console.print(Panel.fit(
+                "[bold blue]物料库存管理[/bold blue]\n"
+                "Inventory Management",
+                title="功能菜单",
+                border_style="blue"
+            ))
+            
+            table = Table(show_header=False, box=None)
+            table.add_column("选项", style="cyan", width=5)
+            table.add_column("功能", style="white", width=25)
+            
+            menu_items = [
+                ("1", "物料入库"),
+                ("2", "物料出库"),
+                ("3", "查询所有物料"),
+                ("4", "搜索物料"),
+                ("5", "低库存预警"),
+                ("6", "库存统计"),
+                ("0", "返回主菜单")
+            ]
+            
+            for option, desc in menu_items:
+                table.add_row(f"[{option}]", desc)
+            
+            console.print(table)
+            choice = Prompt.ask("\n[bold yellow]请选择[/bold yellow]", choices=["0","1","2","3","4","5","6"])
+            
+            if choice == "0":
+                break
+            elif choice == "1":
+                self.material_inbound()
+            elif choice == "2":
+                self.material_outbound()
+            elif choice == "3":
+                self.list_all_materials()
+            elif choice == "4":
+                self.search_materials()
+            elif choice == "5":
+                self.check_low_stock()
+            elif choice == "6":
+                self.show_inventory_statistics()
+    
+    def material_inbound(self):
+        console.print(Panel("[bold cyan]物料入库[/bold cyan]", border_style="cyan"))
+        
+        material_name = Prompt.ask("物料名称")
+        material_code = Prompt.ask("物料编码 (可选)", default="")
+        material_type = Prompt.ask("物料类型 (例如: 纸张、油墨、耗材)", default="")
+        quantity = FloatPrompt.ask("入库数量", default=0.0)
+        unit = Prompt.ask("单位 (例如: 张、令、千克、卷)", default="")
+        unit_price = FloatPrompt.ask("单价 (元，可选)", default=0.0)
+        supplier = Prompt.ask("供应商 (可选)", default="")
+        batch_number = Prompt.ask("批次号 (可选)", default="")
+        notes = Prompt.ask("备注 (可选)", default="")
+        
+        material_data = {
+            'material_name': material_name,
+            'material_code': material_code,
+            'material_type': material_type,
+            'quantity': quantity,
+            'unit': unit,
+            'unit_price': unit_price,
+            'supplier': supplier,
+            'batch_number': batch_number,
+            'notes': notes
+        }
+        
+        inventory = self.inventory_manager.material_inbound(material_data)
+        
+        if inventory:
+            console.print(f"\n[bold green]物料入库成功！[/bold green]")
+            console.print(f"物料: {inventory.material_name}")
+            console.print(f"当前库存: {inventory.quantity} {inventory.unit}")
+        else:
+            console.print(f"\n[bold red]物料入库失败！[/bold red]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def material_outbound(self):
+        console.print(Panel("[bold cyan]物料出库[/bold cyan]", border_style="cyan"))
+        
+        material_id = IntPrompt.ask("请输入物料ID", default=0)
+        if material_id <= 0:
+            console.print("[red]请输入有效的物料ID[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        quantity = FloatPrompt.ask("出库数量", default=0.0)
+        if quantity <= 0:
+            console.print("[red]请输入有效的出库数量[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        operator = Prompt.ask("操作人 (可选)", default="")
+        purpose = Prompt.ask("出库用途 (例如: 生产、损耗、退货，可选)", default="")
+        
+        result = self.inventory_manager.material_outbound(material_id, quantity, operator, purpose)
+        
+        if result:
+            console.print(f"\n[bold green]物料出库成功！[/bold green]")
+        else:
+            console.print(f"\n[bold red]物料出库失败！可能是库存不足或物料不存在[/bold red]")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def list_all_materials(self):
+        console.print(Panel("[bold cyan]物料列表[/bold cyan]", border_style="cyan"))
+        
+        material_type = Prompt.ask("筛选类型 (可选，直接回车显示全部)", default="")
+        
+        materials = self.inventory_manager.get_all_materials(material_type if material_type else None)
+        
+        if not materials:
+            console.print("[yellow]暂无物料数据[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("ID", style="cyan")
+        table.add_column("物料名称", style="green")
+        table.add_column("类型", style="yellow")
+        table.add_column("库存", style="bold")
+        table.add_column("单位", style="white")
+        
+        for mat in materials:
+            stock_color = 'green'
+            if mat.min_stock and mat.quantity < mat.min_stock:
+                stock_color = 'red'
+            
+            table.add_row(
+                str(mat.id),
+                mat.material_name,
+                mat.material_type or "-",
+                f"[{stock_color}]{mat.quantity}[/{stock_color}]",
+                mat.unit or "-"
+            )
+        
+        console.print(table)
+        console.print(f"\n共 {len(materials)} 条物料记录")
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def search_materials(self):
+        console.print(Panel("[bold cyan]搜索物料[/bold cyan]", border_style="cyan"))
+        
+        keyword = Prompt.ask("请输入搜索关键词 (名称、编码、类型)")
+        
+        materials = self.inventory_manager.search_materials(keyword)
+        
+        if not materials:
+            console.print("[yellow]未找到匹配的物料[/yellow]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n[bold green]找到 {len(materials)} 条匹配记录:[/bold green]")
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("ID", style="cyan")
+        table.add_column("物料名称", style="green")
+        table.add_column("类型", style="yellow")
+        table.add_column("库存", style="bold")
+        table.add_column("单位", style="white")
+        
+        for mat in materials:
+            stock_color = 'green'
+            if mat.min_stock and mat.quantity < mat.min_stock:
+                stock_color = 'red'
+            
+            table.add_row(
+                str(mat.id),
+                mat.material_name,
+                mat.material_type or "-",
+                f"[{stock_color}]{mat.quantity}[/{stock_color}]",
+                mat.unit or "-"
+            )
+        
+        console.print(table)
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def check_low_stock(self):
+        console.print(Panel("[bold cyan]低库存预警[/bold cyan]", border_style="cyan"))
+        
+        materials = self.inventory_manager.get_low_stock_materials()
+        
+        if not materials:
+            console.print("[green]所有物料库存充足[/green]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        console.print(f"\n[bold red]找到 {len(materials)} 种物料库存不足:[/bold red]")
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("物料名称", style="green")
+        table.add_column("类型", style="yellow")
+        table.add_column("当前库存", style="red")
+        table.add_column("最低库存", style="cyan")
+        table.add_column("单位", style="white")
+        
+        for mat in materials:
+            table.add_row(
+                mat.material_name,
+                mat.material_type or "-",
+                str(mat.quantity),
+                str(mat.min_stock or 0),
+                mat.unit or "-"
+            )
+        
+        console.print(table)
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def show_inventory_statistics(self):
+        console.print(Panel("[bold cyan]库存统计[/bold cyan]", border_style="cyan"))
+        
+        stats = self.inventory_manager.get_inventory_statistics()
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("统计项", style="cyan")
+        table.add_column("数值", style="yellow")
+        
+        table.add_row("物料种类数", str(stats['total_materials']))
+        table.add_row("低库存物料数", f"[red]{stats['low_stock_count']}[/red]")
+        table.add_row("总库存价值 (约)", f"¥{stats['total_value']:.2f}")
+        
+        console.print(table)
+        
+        if 'by_type' in stats and stats['by_type']:
+            console.print("\n[bold magenta]按类型统计:[/bold magenta]")
+            type_table = Table(show_header=True, header_style="bold magenta")
+            type_table.add_column("物料类型", style="cyan")
+            type_table.add_column("数量", style="yellow")
+            
+            for mat_type, count in stats['by_type'].items():
+                type_table.add_row(mat_type or "未分类", str(count))
+            
+            console.print(type_table)
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def log_management_menu(self):
+        while True:
+            self.clear_screen()
+            console.print(Panel.fit(
+                "[bold blue]操作日志管理[/bold blue]\n"
+                "Operation Log Management",
+                title="功能菜单",
+                border_style="blue"
+            ))
+            
+            table = Table(show_header=False, box=None)
+            table.add_column("选项", style="cyan", width=5)
+            table.add_column("功能", style="white", width=25)
+            
+            menu_items = [
+                ("1", "查询所有日志"),
+                ("2", "按模块查询"),
+                ("3", "按操作人查询"),
+                ("4", "按日期范围查询"),
+                ("5", "日志统计"),
+                ("0", "返回主菜单")
+            ]
+            
+            for option, desc in menu_items:
+                table.add_row(f"[{option}]", desc)
+            
+            console.print(table)
+            choice = Prompt.ask("\n[bold yellow]请选择[/bold yellow]", choices=["0","1","2","3","4","5"])
+            
+            if choice == "0":
+                break
+            elif choice == "1":
+                self.list_all_logs()
+            elif choice == "2":
+                self.get_logs_by_module()
+            elif choice == "3":
+                self.get_logs_by_operator()
+            elif choice == "4":
+                self.get_logs_by_date_range()
+            elif choice == "5":
+                self.show_log_statistics()
+    
+    def display_log_table(self, logs):
+        if not logs:
+            console.print("[yellow]暂无日志记录[/yellow]")
+            return
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("ID", style="cyan", width=5)
+        table.add_column("模块", style="green", width=12)
+        table.add_column("操作", style="yellow", width=15)
+        table.add_column("关联编号", style="white", width=12)
+        table.add_column("操作人", style="cyan", width=10)
+        table.add_column("时间", style="blue", width=18)
+        
+        for log in logs:
+            table.add_row(
+                str(log.id),
+                log.module,
+                log.operation,
+                log.related_number or "-",
+                log.operator or "-",
+                log.created_at.strftime('%Y-%m-%d %H:%M') if log.created_at else "-"
+            )
+        
+        console.print(table)
+        console.print(f"\n共 {len(logs)} 条日志记录")
+    
+    def list_all_logs(self):
+        console.print(Panel("[bold cyan]操作日志列表[/bold cyan]", border_style="cyan"))
+        
+        limit = IntPrompt.ask("显示数量 (默认100)", default=100)
+        
+        logs = self.log_manager.get_all_logs(limit)
+        
+        self.display_log_table(logs)
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_logs_by_module(self):
+        console.print(Panel("[bold cyan]按模块查询日志[/bold cyan]", border_style="cyan"))
+        
+        console.print("\n可用模块: 订单管理、工单管理、切割管理、印刷管理、检验管理、发货管理、在制品跟踪、库存管理")
+        module = Prompt.ask("请输入模块名称")
+        
+        limit = IntPrompt.ask("显示数量 (默认50)", default=50)
+        
+        logs = self.log_manager.get_logs_by_module(module, limit)
+        
+        self.display_log_table(logs)
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_logs_by_operator(self):
+        console.print(Panel("[bold cyan]按操作人查询日志[/bold cyan]", border_style="cyan"))
+        
+        operator = Prompt.ask("请输入操作人名称")
+        limit = IntPrompt.ask("显示数量 (默认50)", default=50)
+        
+        logs = self.log_manager.get_logs_by_operator(operator, limit)
+        
+        self.display_log_table(logs)
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def get_logs_by_date_range(self):
+        console.print(Panel("[bold cyan]按日期范围查询日志[/bold cyan]", border_style="cyan"))
+        
+        start_date_str = Prompt.ask("开始日期 (格式: YYYY-MM-DD，例如: 2026-05-01)")
+        end_date_str = Prompt.ask("结束日期 (格式: YYYY-MM-DD，例如: 2026-05-31)")
+        
+        try:
+            start_date = datetime.strptime(start_date_str, '%Y-%m-%d')
+            end_date = datetime.strptime(end_date_str, '%Y-%m-%d')
+        except ValueError:
+            console.print("[red]日期格式错误，请使用 YYYY-MM-DD 格式[/red]")
+            Prompt.ask("\n按回车键继续...")
+            return
+        
+        logs = self.log_manager.get_logs_by_date_range(start_date, end_date)
+        
+        self.display_log_table(logs)
+        
+        Prompt.ask("\n按回车键继续...")
+    
+    def show_log_statistics(self):
+        console.print(Panel("[bold cyan]日志统计[/bold cyan]", border_style="cyan"))
+        
+        stats = self.log_manager.get_log_statistics()
+        
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("统计项", style="cyan")
+        table.add_column("数量", style="yellow")
+        
+        table.add_row("总日志数", str(stats['total']))
+        table.add_row("今日操作数", str(stats['today']))
+        table.add_row("本周操作数", str(stats['this_week']))
+        table.add_row("本月操作数", str(stats['this_month']))
+        
+        console.print(table)
+        
+        if 'by_module' in stats and stats['by_module']:
+            console.print("\n[bold magenta]按模块统计:[/bold magenta]")
+            module_table = Table(show_header=True, header_style="bold magenta")
+            module_table.add_column("模块", style="cyan")
+            module_table.add_column("操作数", style="yellow")
+            
+            for module, count in stats['by_module'].items():
+                module_table.add_row(module, str(count))
+            
+            console.print(module_table)
         
         Prompt.ask("\n按回车键继续...")
     
